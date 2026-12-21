@@ -46,6 +46,27 @@ jobs:
           cd ~/xsdk
           make -j2
 
+      
+      - name: Construir compilador GLSL
+        run: |
+          git clone --depth 1 --branch xenon \
+            https://github.com/xenosworks/glslang-xenon.git \
+            ~/glslang-xenon
+
+          cd ~/glslang-xenon
+
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_OPT=OFF \
+            -DENABLE_HLSL=OFF \
+            -DGLSLANG_TESTS=OFF
+
+          cmake --build build --target glslang --parallel 2
+
+          install -m 755 build/StandAlone/glslang \
+            "$HOME/xsdk-gcc/bin/glslang"
+
+
       - name: Compilar Xadrez360
         run: |
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
