@@ -1,0 +1,83 @@
+
+name: Build Xadrez360
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v6
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 cmake ninja-build \
+            git unzip
+
+      - name: Extrair projeto
+        run: |
+          mkdir -p work
+          unzip -q Xadrez360-projeto.zip -d work
+
+      - name: Baixar XSDK
+        run: |
+          git clone --depth 1 https://github.com/xenosworks/xsdk.git ~/xsdk
+
+      - name: Construir compilador Xbox 360
+        run: |
+          cd ~/xsdk
+          PREFIX=$HOME/xsdk-gcc \
+          WORK=$HOME/xsdk-gcc-work \
+          JOBS=2 \
+          tools/toolchain/build.sh
+
+      - name: Construir compilador de shaders
+        run: |
+          git clone --depth 1 --branch xenon \
+            https://github.com/xenosworks/glslang-xenon.git \
+            ~/glslang-xenon
+
+          cd ~/glslang-xenon
+          python3 update_glslang_sources.py
+
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_OPT=ON \
+            -DSPIRV_SKIP_EXECUTABLES=ON \
+            -DGLSLANG_TESTS=OFF
+
+          cmake --build build --parallel 2
+          cp build/StandAlone/glslang ~/xsdk-gcc/bin/
+
+      - name: Construir biblioteca XSDK
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          cd ~/xsdk
+          make -j2
+
+      - name: Compilar Xadrez360
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+
+          cmake -S work/Xadrez360 -B work/Xadrez360/build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$HOME/xsdk/cmake/xsdk.cmake" \
+            -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" \
+            -DCMAKE_BUILD_TYPE=Release
+
+          cmake --build work/Xadrez360/build
+
+      - name: Disponibilizar default.xex
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xadrez360-XEX
+          path: work/Xadrez360/build/default.xex
+          if-no-files-found: error
